@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatLimit } from '@/shared/limits';
 import { formatBytes } from '@/lib/format';
 import { LAN_SUGGEST_BYTES } from '@/lib/tuning';
@@ -13,7 +13,8 @@ interface ComposerProps {
   offline?: boolean;
   maxFileBytes: number;
   maxTextChars: number;
-  onSendText: (text: string) => void;
+  unsentText: string;
+  onSendText: (text: string) => Promise<boolean>;
   onSendFiles: (files: File[]) => void;
   /** Device to device over the local network, bypassing R2 entirely. */
   onSendFilesDirect: (files: File[]) => void;
@@ -26,6 +27,7 @@ export function Composer({
   offline = false,
   maxFileBytes,
   maxTextChars,
+  unsentText,
   onSendText,
   onSendFiles,
   onSendFilesDirect,
@@ -47,11 +49,14 @@ export function Composer({
   // than toggled — otherwise the highlight flickers as the pointer moves.
   const dragDepth = useRef(0);
 
-  const submitText = useCallback(() => {
+  useEffect(() => {
+    if (unsentText) setText(unsentText);
+  }, [unsentText]);
+
+  const submitText = useCallback(async () => {
     const value = text.trim();
     if (!value || blocked) return;
-    onSendText(value);
-    setText('');
+    if (await onSendText(value)) setText(current => current === text ? '' : current);
   }, [blocked, onSendText, text]);
 
   const pickFiles = (files: FileList | null) => {

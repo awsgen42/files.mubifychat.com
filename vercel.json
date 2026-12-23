@@ -5,6 +5,23 @@
   "trailingSlash": true,
   "headers": [
     {
+      "source": "/api/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive"
+        }
+      ]
+    },
+    {
       "source": "/",
       "has": [
         {
@@ -44,6 +61,12 @@
           "value": "DENY"
         }
       ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/:path*/",
+      "destination": "https://mubifiles.awsgen42.workers.dev/api/:path*/"
     }
   ]
 }

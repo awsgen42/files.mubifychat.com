@@ -8,15 +8,12 @@ import type {
   UploadedPart,
 } from '@/shared/types';
 
-/**
- * Empty when the Worker serves the UI too (single origin). Set to the Worker's
- * URL when the frontend is hosted elsewhere, e.g. on Vercel. Inlined at build
- * time, so each deployment target needs its own build.
- */
-const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? '').replace(/\/$/, '');
-
-function apiUrl(path: string): string {
-  return `${API_BASE}${path}`;
+// All browser calls, including file bodies, use the origin that served the UI.
+// The static host forwards /api/ server-side. A Worker-hosted build handles it directly.
+export function apiUrl(path: string): string {
+  const url = new URL(path, 'https://local.invalid');
+  if (!url.pathname.startsWith('/api/')) throw new Error('Invalid transfer endpoint.');
+  return url.pathname.replace(/\/?$/, '/') + url.search;
 }
 
 export class ApiError extends Error {
@@ -34,12 +31,36 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
   if (token) headers.set('authorization', `Bearer ${token}`);
   if (init.body) headers.set('content-type', 'application/json');
 
-  const response = await fetch(apiUrl(path), { ...init, headers });
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as ApiErrorBody | null;
-    throw new ApiError(response.status, body?.error ?? 'error', body?.message ?? 'Request failed.');
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (init.signal?.aborted) cancel();
+  init.signal?.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(cancel, 20_000);
+  try {
+    const response = await fetch(apiUrl(path), {
+      ...init, headers, signal: controller.signal, cache: 'no-store', redirect: 'error',
+      credentials: 'omit', referrerPolicy: 'no-referrer',
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => null)) as ApiErrorBody | null;
+      const message = response.status === 429
+        ? 'Too many requests. Wait a moment and try again.'
+        : 'The transfer service is temporarily unavailable. Please try again.';
+      throw new ApiError(response.status, body?.error || 'service_unavailable', body?.message || message);
+    }
+    if (!response.headers.get('content-type')?.includes('application/json')) {
+      throw new ApiError(502, 'bad_response', 'The transfer service did not respond. Please retry.');
+    }
+    return (await response.json()) as T;
+  } catch (error) {
+    if (error instanceof ApiError || init.signal?.aborted) throw error;
+    throw new ApiError(0, 'network', controller.signal.aborted
+      ? 'The transfer service took too long to respond. Please try again.'
+      : 'Connection interrupted. Check your network and try again.');
+  } finally {
+    clearTimeout(timer);
+    init.signal?.removeEventListener('abort', cancel);
   }
-  return (await response.json()) as T;
 }
 
 export const api = {
@@ -90,16 +111,8 @@ export const api = {
   endSession: (code: string, token: string) =>
     request<{ ok: true }>(`/api/sessions/${code}/end`, { method: 'POST' }, token),
 
-  /**
-   * Reachability probe target. `/api/` matches no route, so the Worker answers
-   * 404 without touching KV, without a rate limiter, and without any chance of
-   * being mistaken for a real request — every counted endpoint is further down
-   * the path. A 404 is a perfectly good "yes, I am here".
-   */
-  probeUrl: () => apiUrl('/api/'),
+  probeUrl: () => apiUrl('/api/health/'),
 
-  // A plain browser navigation, so the token rides in the query string rather
-  // than a header — which also means no CORS preflight on downloads.
   downloadUrl: (code: string, token: string, itemId: string) =>
     apiUrl(`/api/sessions/${code}/items/${itemId}/download?t=${encodeURIComponent(token)}`),
 };
@@ -127,7 +140,13 @@ function putWithProgress(
 ): Promise<XMLHttpRequest> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', url, true);
+    if (signal?.aborted) {
+      reject(new ApiError(0, 'aborted', 'Upload cancelled.'));
+      return;
+    }
+    xhr.open('PUT', authorize ? apiUrl(url) : url, true);
+    xhr.timeout = 180_000;
+    xhr.ontimeout = () => reject(new ApiError(0, 'timeout', 'Upload timed out. Check your connection.'));
 
     for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
     if (authorize) xhr.setRequestHeader('authorization', `Bearer ${authorize}`);
@@ -180,7 +199,7 @@ export async function uploadPart(
   onProgress: (progress: UploadProgress) => void,
   signal?: AbortSignal,
 ): Promise<UploadedPart> {
-  const xhr = await putWithProgress(`${partsUrl}/${partNumber}`, body, {}, token, onProgress, signal);
+  const xhr = await putWithProgress(`${partsUrl.replace(/\/$/, '')}/${partNumber}`, body, {}, token, onProgress, signal);
   const parsed = JSON.parse(xhr.responseText) as Partial<UploadedPart>;
   if (typeof parsed.etag !== 'string' || !parsed.etag) {
     throw new ApiError(0, 'upload_failed', 'The server did not confirm that part.');

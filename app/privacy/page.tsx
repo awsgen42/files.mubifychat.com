@@ -18,7 +18,7 @@ import { OG_IMAGE, SITE_URL } from '@/lib/seo';
 const PATH = '/privacy';
 const TITLE = 'Privacy — Mubifiles';
 const DESCRIPTION =
-  'What Mubifiles stores, for how long, and what it does not collect. Written from how the service actually works: no accounts, no analytics, no tracking cookies.';
+  'How MubiFiles handles browser transfers, what stays on your device, and when sessions and cloud uploads expire.';
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -49,27 +49,23 @@ export default function PrivacyPage() {
           <Link className="text-accent underline underline-offset-4" href="/android/privacy">Android privacy policy</Link>.
         </p>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
-          Mubifiles has no accounts, no analytics, no advertising and no tracking cookies. This page
-          describes what the service actually does with what you send it. It is written from the
-          implementation rather than from a template, so where it is vague it is because the answer
-          is genuinely uncertain, not because we are being careful with words.
+          You can share files and text without an account. Cloud transfers use temporary storage.
+          When you choose a direct transfer, the file travels between your devices over the local
+          network. Both options use our servers to pair the devices.
         </p>
       </section>
 
       <section className="glass card p-5 sm:p-6">
         <h2 className="text-lg font-semibold">What we store</h2>
-        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          While a session is open, we hold two things.
-        </p>
         <ul className="mt-4 grid gap-3">
           {[
             {
-              t: 'The files you upload.',
-              d: `Stored as opaque objects. The storage path contains no filename and no session code — it is built from two random identifiers. The original filename is kept separately so the other device can save it under the right name. Limits are ${MAX_FILE_LABEL} per file and ${MAX_SESSION_LABEL} per session.`,
+              t: 'Cloud uploads.',
+              d: `Cloudflare R2 stores the file, including any information embedded in it. Large files upload in parts so you can resume an interrupted transfer. Storage metadata can include the session code and a session identifier. The limits are ${MAX_FILE_LABEL} per file and ${MAX_SESSION_LABEL} per session.`,
             },
             {
-              t: 'A session record.',
-              d: 'The six-digit code, when the session was created and last used, which of the two devices sent each item, and the text of any text you share. Text is small, so it lives in the session record rather than in file storage.',
+              t: 'Session details and messages.',
+              d: 'We keep the six-digit code, participant roles, timestamps, shared text and which device sent each item. Cloud file details include the name, size, file type, upload status and whether someone has claimed a one-time download.',
             },
           ].map((i) => (
             <li key={i.t} className="flex gap-3">
@@ -81,62 +77,66 @@ export default function PrivacyPage() {
           ))}
         </ul>
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-          Access to a session requires a token issued when you create or join it. We store only a
-          hash of that token, not the token itself.
+          Each device gets an access token when it creates or joins a session. The session record
+          contains a hash of the token. Your browser sends the token with requests, including in
+          download links. Keep those links private.
         </p>
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-          <strong className="font-medium text-foreground">Files sent directly are not stored at all.</strong>{' '}
-          When both devices are on the same network you can send a file straight from one to the
-          other. Those bytes never reach us — there is no upload, no object, and nothing to delete
-          afterwards. What we do hold for that is the short handshake the two devices need in order
-          to find each other, which lives in the session record and goes when the session does. The
-          other device sees it — that is what makes the direct connection possible. What is
-          <em> in</em> it depends on your browser; the IP addresses section below says what we
-          measured.
+          <strong className="font-medium text-foreground">Direct transfers.</strong>{' '}
+          We keep the connection details the browsers exchange in the session record. The file
+          itself travels directly between browsers. If a direct transfer fails and you choose
+          to send via cloud, the cloud storage rules above apply.
         </p>
       </section>
 
       <section className="glass card p-5 sm:p-6">
         <h2 className="text-lg font-semibold">How long we keep it</h2>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          A session closes about {SESSION_IDLE_MINUTES} minutes after the last activity, and in no
-          case later than {SESSION_HARD_LIMIT_HOURS} hours after it was created. Using the session
-          pushes the {SESSION_IDLE_MINUTES}-minute window forward; the{' '}
-          {SESSION_HARD_LIMIT_HOURS}-hour limit never moves.
+          Sessions normally expire after about {SESSION_IDLE_MINUTES} minutes of inactivity.
+          An open, visible tab can keep the session active by checking for updates. A pending
+          multipart upload extends the inactivity window to two hours, including when paused.
+          Each session expires at most {SESSION_HARD_LIMIT_HOURS} hours after creation.
         </p>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          When you end a session yourself, the files and the session record are deleted immediately.
-          Otherwise the session record expires on its own, and a cleanup job that runs every fifteen
-          minutes removes any files whose session has gone. Deletion is not something we choose to
-          do on request — it is how the service is built.
+          When the server receives an <strong>End session</strong> request, it starts cancelling
+          incomplete uploads and deleting the session record and cloud files. New sessions also
+          schedule this cleanup for expiry. If your connection fails before the request arrives,
+          the session can remain active until it expires.
         </p>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          There is no archive, no backup you can be restored from, and no way for us to recover a
-          session once it has closed.
+          A one-time download becomes unavailable once claimed, even if the download is interrupted.
+          Its cloud copy can remain until session cleanup. Ending a session cannot remove copies
+          already saved by either device.
+        </p>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          Deletion can take longer than access expiry. A backup cleanup job runs every 15 minutes.
+          It checks completed files at least 10 minutes old and removes those without a session
+          marker. For new sessions, that marker can remain until the session&rsquo;s{' '}
+          {SESSION_HARD_LIMIT_HOURS}-hour limit. Unfinished parts rely on upload cancellation or
+          storage cleanup rules.
         </p>
       </section>
 
       <section className="glass card p-5 sm:p-6">
         <h2 className="text-lg font-semibold">IP addresses</h2>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{IP_HANDLING}</p>
-        <p className="mt-4 text-sm font-medium">Exactly what that means</p>
         {IP_HANDLING_DETAIL.map((paragraph) => (
           <p key={paragraph} className="mt-3 text-sm leading-relaxed text-muted-foreground">
             {paragraph}
           </p>
         ))}
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          Separately, our hosting providers below receive your IP address as part of ordinary web
-          traffic and keep their own request logs under their own policies. We do not control those
-          logs and do not consult them.
+          Hosting providers may also keep operational logs containing request details such as
+          IP addresses, URLs and timestamps. Their log retention periods can differ from the
+          session timers above.
         </p>
       </section>
 
       <section className="glass card p-5 sm:p-6">
         <h2 className="text-lg font-semibold">What your browser stores</h2>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          We set no cookies. These values are kept in your browser&rsquo;s local storage and never
-          sent anywhere except as part of using the service:
+          Your browser uses local storage to remember your settings and progress. If you close the
+          tab, some entries may remain after the server session expires.
         </p>
         <dl className="mt-4 grid gap-4">
           {LOCAL_STORAGE_ITEMS.map((item) => (
@@ -149,11 +149,11 @@ export default function PrivacyPage() {
           ))}
         </dl>
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-          The site also installs a service worker, which keeps a cache on your device so it opens
-          without a connection. {CACHE_STORAGE.what} {CACHE_STORAGE.why}
+          {CACHE_STORAGE.what} {CACHE_STORAGE.why}
         </p>
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-          Clearing site data in your browser removes all of it, the cache included.
+          Clearing site data removes these local entries and the cache. Files you saved separately
+          stay on your device.
         </p>
       </section>
 
@@ -161,11 +161,9 @@ export default function PrivacyPage() {
         <h2 className="text-lg font-semibold">What we do not do</h2>
         <ul className="mt-4 grid gap-3">
           {[
-            'No accounts, so nothing is tied to an identity.',
-            'No analytics, no advertising, no third-party scripts of any kind. The pages load nothing from outside our own domain.',
-            'No tracking cookies. No cookies at all.',
-            'No selling or sharing of anything you send. The providers listed below process it to run the service and for nothing else.',
-            'No scanning or reviewing of what you send, except when acting on a specific report.',
+            'We do not require an account or use advertising, tracking cookies or visitor analytics on the transfer page.',
+            'We do not sell the files or messages you send.',
+            'We do not routinely review shared content. We may investigate a specific abuse report.',
           ].map((t) => (
             <li key={t} className="flex gap-3">
               <span aria-hidden="true" className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
@@ -178,7 +176,7 @@ export default function PrivacyPage() {
       <section className="glass card p-5 sm:p-6">
         <h2 className="text-lg font-semibold">Who processes your data</h2>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          Mubifiles runs on two providers. Both may process data outside your country.
+          These providers may process data outside your country.
         </p>
         <dl className="mt-4 grid gap-4">
           {SUBPROCESSORS.map((s) => (
@@ -191,23 +189,19 @@ export default function PrivacyPage() {
       </section>
 
       <section className="glass card p-5 sm:p-6">
-        <h2 className="text-lg font-semibold">Security, honestly</h2>
+        <h2 className="text-lg font-semibold">Access to your session</h2>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          Traffic is encrypted in transit, and files are stored encrypted at rest by our storage
-          provider. But we can read what you send, because we hold the key material — this is not
-          end-to-end encrypted. Anyone who obtains a session code within its short lifetime and gets
-          past our rate limits could join that session. Do not use Mubifiles for anything you would
-          not be willing to lose control of.
+          Cloud transfers use HTTPS. They have no end-to-end encryption, so the service can read
+          the content. Anyone with a valid code or pairing QR can join while the second device
+          slot is open. Share the code only with your intended recipient.
         </p>
       </section>
 
       <section className="glass card p-5 sm:p-6">
-        <h2 className="text-lg font-semibold">Your rights, and their limits</h2>
+        <h2 className="text-lg font-semibold">Removing a transfer</h2>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          Because there are no accounts, we hold nothing that identifies you, and so there is
-          usually nothing for us to look up, export or delete on request. If you want something
-          removed before it expires, end the session — that deletes it immediately. To have a
-          specific file removed, see{' '}
+          To remove shared content before it expires, choose <strong>End session</strong> while
+          connected. For help with a specific file, see{' '}
           <Link
             href="/report"
             className="font-medium text-accent underline underline-offset-2 hover:opacity-80"

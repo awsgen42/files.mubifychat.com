@@ -29,6 +29,8 @@ import {
 import { beginUpload, findResumable, forgetSessionUploads, forgetUpload, markPaused, recordPart } from './uploads';
 
 const STORAGE_KEY = 'mubifiles.session';
+const RECONNECTING = 'Reconnecting to your session. Keep this tab open while we retry.';
+const CONFIRMATION_DELAYS = [1_000, 3_000];
 
 /** A request we cancelled ourselves says nothing about the network. */
 function isAbort(error: unknown): boolean {
@@ -103,9 +105,10 @@ export interface ShareSession {
   transfers: Transfer[];
   error: string | null;
   clearError: () => void;
-  create: (oneShot: boolean) => Promise<void>;
+  unsentText: string;
+  create: (oneShot: boolean, files?: File[], note?: string) => Promise<void>;
   join: (code: string) => Promise<void>;
-  sendText: (text: string) => Promise<void>;
+  sendText: (text: string) => Promise<boolean>;
   sendFiles: (files: File[]) => Promise<void>;
   /** Device to device over the local network; the file never reaches R2. */
   sendFilesDirect: (files: File[]) => Promise<void>;
@@ -129,6 +132,7 @@ export interface ShareSession {
 
 export function useShareSession(): ShareSession {
   const [ready, setReady] = useState(false);
+  const [unsentText, setUnsentText] = useState('');
   const [busy, setBusy] = useState(false);
   const [session, setSession] = useState<SessionView | null>(null);
   const [credentials, setCredentials] = useState<Credentials | null>(null);
@@ -136,9 +140,20 @@ export function useShareSession(): ShareSession {
   const [error, setError] = useState<string | null>(null);
   const [lanState, setLanState] = useState<LanState>('idle');
 
-  // Polling reads these without wanting to re-subscribe on every change.
+  // Keep the identity stable for one pairing. A request can finish after we
+  // have left, or after joining another session with the same six digits.
   const credentialsRef = useRef<Credentials | null>(null);
-  credentialsRef.current = credentials;
+  const acceptView = useCallback((current: Credentials, next: SessionView, polled = false) => {
+    if (credentialsRef.current !== current || next.code !== current.code) return;
+    setSession((previous) => {
+      if (!previous || previous.code !== next.code || next.version > previous.version) return next;
+      if (next.version < previous.version) return previous;
+      // A poll in flight during a send can return an older snapshot. A
+      // keepalive can extend expiry without incrementing the version.
+      if (!polled) return next;
+      return next.expiresAt > previous.expiresAt ? { ...previous, expiresAt: next.expiresAt } : previous;
+    });
+  }, []);
 
   /**
    * When the session last changed. Drives the poll interval: a session that is
@@ -195,30 +210,35 @@ export function useShareSession(): ShareSession {
   }, []);
 
   const reset = useCallback(() => {
+    setUnsentText('');
     const current = credentialsRef.current;
+    credentialsRef.current = null;
     // The uploadIds these manifests pair with die with the session, so keeping
     // them would only leave junk in localStorage.
     if (current) forgetSessionUploads(current.code);
-    storeCredentials(null);
+    // A different tab may have saved a newer pairing in the meantime.
+    if (current && loadCredentials()?.token === current.token) storeCredentials(null);
+    closeLan();
+    lastDirectFiles.current = [];
+    handledSignals.current.clear();
+    setLanState('idle');
+    setReady(true);
     setCredentials(null);
     setSession(null);
     setTransfers([]);
-  }, []);
+  }, [closeLan]);
 
-  /** Restore a session across reloads so a refresh doesn't lose the pairing. */
+  // Let the first poll restore the saved session. Issuing a separate request
+  // here races the poll and used to erase uploads after one network failure.
   useEffect(() => {
     const saved = loadCredentials();
     if (!saved) {
       setReady(true);
       return;
     }
+    credentialsRef.current = saved;
     setCredentials(saved);
-    api
-      .getSession(saved.code, saved.token)
-      .then(setSession)
-      .catch(() => reset())
-      .finally(() => setReady(true));
-  }, [reset]);
+  }, []);
 
   /**
    * Poll for the other device joining and for new items.
@@ -234,11 +254,14 @@ export function useShareSession(): ShareSession {
     let timer: number | undefined;
     let controller: AbortController | null = null;
     let lastVersion = -1;
+    let missing = 0;
+    let failures = 0;
 
-    const schedule = () => {
+    const schedule = (delay?: number) => {
       if (cancelled) return;
       const quietFor = Date.now() - lastChangeRef.current;
-      timer = window.setTimeout(run, quietFor > POLL_IDLE_AFTER_MS ? POLL_IDLE_MS : POLL_ACTIVE_MS);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(run, delay ?? (quietFor > POLL_IDLE_AFTER_MS ? POLL_IDLE_MS : POLL_ACTIVE_MS));
     };
 
     // While this loop runs it hits the API every few seconds, so its outcome
@@ -246,40 +269,49 @@ export function useShareSession(): ShareSession {
     setPollDriven(true);
 
     const run = async () => {
-      if (cancelled) return;
+      if (cancelled || credentialsRef.current !== credentials) return;
       // Keep the timer alive while backgrounded but skip the request; the
       // visibility handler fires an immediate poll on return.
       if (document.visibilityState === 'hidden') return schedule();
 
-      const current = credentialsRef.current;
-      if (!current) return;
-
       controller?.abort();
       controller = new AbortController();
+      const { signal } = controller;
       try {
-        const next = await api.getSession(current.code, current.token, controller.signal);
+        const next = await api.getSession(credentials.code, credentials.token, signal);
+        if (signal.aborted || credentialsRef.current !== credentials) return;
         reportReachable(true);
-        if (cancelled) return;
-        if (next.version !== lastVersion) {
+        missing = 0;
+        failures = 0;
+        setReady(true);
+        setError((message) => (message === RECONNECTING ? null : message));
+        if (next.version > lastVersion) {
           lastVersion = next.version;
           lastChangeRef.current = Date.now();
         }
-        setSession(next);
+        acceptView(credentials, next, true);
       } catch (err) {
-        // An ApiError means the server answered, so it is reachable whatever
-        // the status said. A poll we aborted ourselves says nothing. Anything
-        // else is the request never landing.
-        if (err instanceof ApiError) reportReachable(true);
-        else if (!isAbort(err)) reportReachable(false);
+        if (signal.aborted || credentialsRef.current !== credentials) return;
+        if (!isAbort(err)) reportReachable(err instanceof ApiError && err.status > 0);
 
-        // A 404/401 means the session is gone for good. Everything else —
-        // offline, an aborted poll, a 429 from the poll limiter — is transient
-        // and simply retried on the next tick.
-        if (!cancelled && err instanceof ApiError && (err.status === 404 || err.status === 401)) {
+        // A replica may not see a new pairing immediately. Only discard
+        // credentials after repeated, explicit rejection from the session API.
+        if (err instanceof ApiError && (
+          (err.status === 404 && err.code === 'not_found') ||
+          (err.status === 401 && err.code === 'unauthorized')
+        )) {
+          if (missing < CONFIRMATION_DELAYS.length) return schedule(CONFIRMATION_DELAYS[missing++]);
           setError('This session has ended or expired.');
           reset();
           return;
         }
+        missing = 0;
+        // Keep the last good view and any resumable parts. A prolonged
+        // outage must also leave a way to start a different session.
+        failures++;
+        setReady(true);
+        if (failures === 1) setError((message) => message ?? RECONNECTING);
+        return schedule(Math.min(POLL_IDLE_MS, 2_000 * 2 ** Math.min(failures - 1, 3)));
       }
       schedule();
     };
@@ -292,6 +324,7 @@ export function useShareSession(): ShareSession {
     };
 
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onVisibility);
     void run();
 
     return () => {
@@ -300,8 +333,9 @@ export function useShareSession(): ShareSession {
       controller?.abort();
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onVisibility);
     };
-  }, [credentials, reset]);
+  }, [acceptView, credentials, reset]);
 
   const run = useCallback(async (action: () => Promise<void>) => {
     setBusy(true);
@@ -325,20 +359,6 @@ export function useShareSession(): ShareSession {
     throw new Error('Cannot reach Mubifiles right now. Check your connection and try again.');
   }, []);
 
-  const create = useCallback(
-    (oneShot: boolean) =>
-      run(async () => {
-        await requireReachable();
-        const result = await api.createSession(oneShot);
-        markActive();
-        const next = { code: result.code, token: result.token };
-        storeCredentials(next);
-        setCredentials(next);
-        setSession(result.session);
-      }),
-    [markActive, requireReachable, run],
-  );
-
   const join = useCallback(
     (code: string) =>
       run(async () => {
@@ -346,6 +366,7 @@ export function useShareSession(): ShareSession {
         const result = await api.joinSession(code);
         markActive();
         const next = { code: result.code, token: result.token };
+        credentialsRef.current = next;
         storeCredentials(next);
         setCredentials(next);
         setSession(result.session);
@@ -354,14 +375,18 @@ export function useShareSession(): ShareSession {
   );
 
   const sendText = useCallback(
-    (text: string) =>
-      run(async () => {
+    async (text: string) => {
+      let sent = false;
+      await run(async () => {
         const current = credentialsRef.current;
         if (!current) throw new Error('No active session.');
         markActive();
-        setSession(await api.sendText(current.code, current.token, text));
-      }),
-    [markActive, run],
+        acceptView(current, await api.sendText(current.code, current.token, text));
+        sent = true;
+      });
+      return sent;
+    },
+    [acceptView, markActive, run],
   );
 
   const sendFiles = useCallback(
@@ -374,11 +399,13 @@ export function useShareSession(): ShareSession {
         // Sequential rather than parallel: one honest progress bar at a time,
         // and it keeps a phone's upstream from being split across transfers.
         for (const file of files) {
+          if (current !== credentialsRef.current) return;
           const resumable = findResumable(current.code, file);
           const created = resumable
             ? null
             : await api.createFileItem(current.code, current.token, file);
-          if (created) setSession(created.session);
+          if (current !== credentialsRef.current) return;
+          if (created) acceptView(current, created.session);
 
           const itemId = resumable ? resumable.itemId : created!.item.id;
           const target = created?.upload;
@@ -494,11 +521,11 @@ export function useShareSession(): ShareSession {
               }
 
               const manifest = [...done.values()].sort((a, b) => a.partNumber - b.partNumber);
-              setSession(await api.completeUpload(current.code, current.token, itemId, manifest));
+              acceptView(current, await api.completeUpload(current.code, current.token, itemId, manifest));
               forgetUpload(itemId);
             } else {
               await uploadFile(target!, file, current.token, ({ loaded }) => report(loaded));
-              setSession(await api.completeUpload(current.code, current.token, itemId));
+              acceptView(current, await api.completeUpload(current.code, current.token, itemId));
             }
             setTransfers((list) => list.filter((t) => t.itemId !== itemId));
           } catch (err) {
@@ -508,7 +535,30 @@ export function useShareSession(): ShareSession {
           }
         }
       }),
-    [markActive, run],
+    [acceptView, markActive, run],
+  );
+
+  const create = useCallback(
+    async (oneShot: boolean, files: File[] = [], note = '') => {
+      let created: Credentials | undefined;
+      await run(async () => {
+        await requireReachable();
+        const result = await api.createSession(oneShot);
+        markActive();
+        const next = { code: result.code, token: result.token };
+        credentialsRef.current = next;
+        storeCredentials(next);
+        created = next;
+        setCredentials(next);
+        setSession(result.session);
+      });
+      if (!created || credentialsRef.current !== created) return;
+      if (note && !await sendText(note) && credentialsRef.current === created) {
+        setUnsentText(note);
+      }
+      if (files.length && credentialsRef.current === created) await sendFiles(files);
+    },
+    [markActive, requireReachable, run, sendText, sendFiles],
   );
 
   /**
@@ -786,13 +836,15 @@ export function useShareSession(): ShareSession {
           return;
         }
 
+        const next = await api.cancelItem(current.code, current.token, itemId);
+        if (credentialsRef.current !== current) return;
         forgetUpload(itemId);
         pausedFiles.current.delete(itemId);
         pauseRequests.current.delete(itemId);
         setTransfers((list) => list.filter((t) => t.itemId !== itemId));
-        setSession(await api.cancelItem(current.code, current.token, itemId));
+        acceptView(current, next);
       }),
-    [closeLan, run],
+    [acceptView, closeLan, run],
   );
 
   /**
@@ -831,6 +883,7 @@ export function useShareSession(): ShareSession {
     credentials,
     transfers,
     error,
+    unsentText,
     clearError: () => setError(null),
     create,
     join,

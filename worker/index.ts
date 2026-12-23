@@ -1,4 +1,5 @@
-import { handleApi } from './api';
+import { dispatchRoom } from './rooms';
+export { TransferRoom } from './rooms';
 import { preflight, resolveOrigin, withCors } from './cors';
 import type { Env } from './env';
 import { ApiError, apiError } from './http';
@@ -47,13 +48,13 @@ export default {
 
     const origin = resolveOrigin(request, env);
     try {
-      return withCors(withSecurityHeaders(await handleApi(request, env, url)), origin);
+      return withCors(withSecurityHeaders(await dispatchRoom(request, env, url)), origin);
     } catch (err) {
       if (err instanceof ApiError) return withCors(withSecurityHeaders(apiError(err)), origin);
-      console.error('Unhandled API error', err);
+      console.error('Transfer backend unavailable', err instanceof Error ? err.name : 'unknown');
       return withCors(
         withSecurityHeaders(
-          apiError(new ApiError(500, 'internal_error', 'Something went wrong. Please try again.')),
+          apiError(new ApiError(503, 'transfer_unavailable', 'Transfer service is temporarily unavailable. Please try again.')),
         ),
         origin,
       );

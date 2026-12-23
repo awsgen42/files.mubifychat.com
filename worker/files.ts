@@ -24,7 +24,7 @@ export const DOWNLOAD_CONTENT_TYPE = 'application/octet-stream';
 
 /** Only used for display in the UI; never used as a response Content-Type. */
 export function normalizeContentType(input: unknown): string {
-  if (typeof input !== 'string') return DOWNLOAD_CONTENT_TYPE;
+  if (typeof input !== 'string' || input.length > 255) return DOWNLOAD_CONTENT_TYPE;
   const value = input.split(';')[0].trim().toLowerCase();
   return /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(value) ? value : DOWNLOAD_CONTENT_TYPE;
 }

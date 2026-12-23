@@ -35,22 +35,19 @@
     "not_found_handling": "404-page"
   },
 
-  // Guards the polled session-state endpoint. Cloudflare's native limiter is
-  // used here rather than the KV counter in worker/ratelimit.ts because this
-  // route runs every few seconds per device: a KV write per request would cost
-  // far more than the traffic it is protecting. Counted per colo, not globally.
-  // Tune `limit` alongside POLL_ACTIVE_MS in lib/tuning.ts.
+  // Native per-colo limits avoid per-request KV writes. Pairing and creation
+  // are counted per connecting address, while the poll limit also includes the
+  // six-digit code so unrelated sessions behind a single proxy do not compete.
   "ratelimits": [
+    { "name": "CREATE_LIMITER", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } },
+    { "name": "JOIN_LIMITER", "namespace_id": "1004", "simple": { "limit": 20, "period": 60 } },
+    { "name": "SEND_LIMITER", "namespace_id": "1005", "simple": { "limit": 120, "period": 60 } },
     {
       "name": "POLL_LIMITER",
       "namespace_id": "1001",
       "simple": { "limit": 60, "period": 60 }
     },
-    // Guards each part of a multipart upload. Separate from the KV `sendItem`
-    // bucket on purpose: that one stops item spam, while a part is one slow
-    // throughput-bound request, and the KV counter's write-per-request would
-    // cost ~20 writes per large file against a 1,000/day budget. 120/min is
-    // unreachable in practice — at 25 MB a part it needs ~400 Mbps upstream.
+    // Count each multipart PUT independently of the item-creation budget.
     {
       "name": "UPLOAD_LIMITER",
       "namespace_id": "1002",
@@ -58,7 +55,14 @@
     }
   ],
 
-  // Session metadata: code -> session document, with a sliding TTL.
+  "durable_objects": {
+    "bindings": [{ "name": "TRANSFER_ROOMS", "class_name": "TransferRoom" }]
+  },
+  "migrations": [
+    { "tag": "transfer-rooms-v2", "new_sqlite_classes": ["TransferRoom"] }
+  ],
+
+  // Older session documents, R2 GC markers and optional daily byte quotas.
   "kv_namespaces": [
     {
       "binding": "SESSIONS",

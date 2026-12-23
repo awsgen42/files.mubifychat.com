@@ -49,13 +49,12 @@ export default function ReportPage() {
       <section className="glass card p-5 sm:p-6">
         <h2 className="text-lg font-semibold">What to include</h2>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          We can only act on a report that contains the download link. It is the only way we can
-          locate a specific file — the link carries the session code and item id, which is what lets
-          us find the object and delete it.
+          Send the part of the download link before the question mark so we can locate the file.
+          Keep the rest private. It contains your session token.
         </p>
         <ul className="mt-4 grid gap-3">
           {[
-            'The full download URL.',
+            'The download address with the question mark and everything after it removed.',
             'What the problem is: copyright infringement, malware, illegal content, or something else.',
             'If it is a copyright claim, who you are and what work is involved.',
           ].map((item) => (

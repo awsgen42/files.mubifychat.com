@@ -13,12 +13,13 @@ import { SiteHeader } from '@/components/SiteHeader';
 import { StartScreen } from '@/components/StartScreen';
 import { TransferList } from '@/components/TransferList';
 import { Button } from '@/components/ui';
-import { useReachability } from '@/lib/reachability';
+import { ensureReachable, useReachability } from '@/lib/reachability';
 import { useShareSession } from '@/lib/useShareSession';
 
 export default function Home() {
   const share = useShareSession();
   const reachable = useReachability();
+  const [retrying, setRetrying] = useState(false);
   const [action, setAction] = useState<'create' | 'join'>();
   const [initialCode, setInitialCode] = useState<string>();
 
@@ -68,28 +69,19 @@ export default function Home() {
         }
       />
 
-      {/* Ahead of the failure rather than after it: without this the code
-          field and the upload button stay live while offline, and the only
-          feedback is a request that never resolves. The page itself keeps
-          working — everything already on screen is readable, and the notice
-          clears itself when the connection returns. */}
       {!reachable && (
-        <div
-          role="status"
-          className="glass mt-5 flex items-start gap-2.5 rounded-xl border-border-contrast p-3.5 text-sm"
-        >
-          <AlertIcon width={18} height={18} className="mt-0.5 shrink-0 text-muted-foreground" />
-          <span className="flex-1 text-muted-foreground">
-            <span className="font-medium text-foreground">Can&rsquo;t reach Mubifiles.</span> You may
-            be offline, or on a network that is not letting the connection through — a hotspot with
-            no signal, or guest Wi-Fi before you have signed in, both do this. Starting or joining a
-            session needs that connection. This page keeps working, and the buttons come back on
-            their own as soon as it does.
-          </span>
+        <div className="network-strip" role="status">
+          <AlertIcon width={19} height={19} />
+          <span>Connection lost. Trying to reconnect…</span>
+          <button type="button" disabled={retrying} onClick={async () => {
+            setRetrying(true);
+            share.clearError();
+            try { await ensureReachable(true); } finally { setRetrying(false); }
+          }}>{retrying ? 'Checking…' : 'Retry'}</button>
         </div>
       )}
 
-      {share.error && (share.session || action !== 'join') && (
+      {reachable && share.error && (share.session || action !== 'join') && (
         <div
           role="alert"
           className="glass mt-5 flex items-start gap-2.5 rounded-xl border-danger/30 bg-danger/10 p-3.5 text-sm text-danger"
@@ -131,7 +123,8 @@ export default function Home() {
                   offline={!reachable}
                   maxFileBytes={share.session.limits.maxFileBytes}
                   maxTextChars={share.session.limits.maxTextChars}
-                  onSendText={(text) => void share.sendText(text)}
+                  unsentText={share.unsentText}
+                  onSendText={share.sendText}
                   onSendFiles={(files) => void share.sendFiles(files)}
                   onSendFilesDirect={(files) => void share.sendFilesDirect(files)}
                   canSendDirect={share.canSendDirect}
@@ -190,9 +183,9 @@ export default function Home() {
             offline={!reachable}
             initialCode={initialCode}
             pending={share.busy ? action : undefined}
-            joinError={action === 'join' ? share.error : null}
+            joinError={reachable && action === 'join' ? share.error : null}
             onDismiss={share.clearError}
-            onCreate={(oneShot) => { setAction('create'); void share.create(oneShot); }}
+            onCreate={(once, files, note) => { setAction('create'); void share.create(once, files, note); }}
             onJoin={(code) => { setAction('join'); void share.join(code); }}
           />
         )}

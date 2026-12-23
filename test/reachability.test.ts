@@ -1,14 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ensureReachable, probeReachable, reportReachable } from '../lib/reachability';
 
-/**
- * The probe answers one question: did anything answer at all.
- *
- * That distinction is the whole point — navigator.onLine reports whether an
- * interface is up, which on a hotspot with no upstream is true while every
- * request hangs. So "reachable" has to mean a response came back, and an
- * unhelpful response still counts.
- */
+const healthy = () => Response.json({ ok: true, version: 2 });
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -21,10 +15,16 @@ const stubFetch = (impl: (url: string, init: RequestInit) => Promise<Response>) 
 };
 
 describe('probeReachable', () => {
-  it('treats any response as reachable, including ones that failed', async () => {
-    for (const status of [200, 204, 404, 429, 500]) {
-      stubFetch(async () => new Response(null, { status }));
-      expect(await probeReachable('/api/')).toBe(true);
+  it('requires a functioning session service, not just an HTTP response', async () => {
+    stubFetch(async () => healthy());
+    expect(await probeReachable('/api/health/')).toBe(true);
+    for (const response of [
+      new Response('<html>Wi-Fi portal</html>'),
+      Response.json({ ok: false }), Response.json({ ok: true, version: 1 }),
+      ...[404, 429, 500, 503].map(status => new Response(null, { status })),
+    ]) {
+      stubFetch(async () => response);
+      expect(await probeReachable('/api/health/')).toBe(false);
     }
   });
 
@@ -50,12 +50,13 @@ describe('probeReachable', () => {
     expect(Date.now() - started).toBeLessThan(1000);
   });
 
-  it('asks for headers only, and never from a cache', async () => {
+  it('checks the response body without caching or credentials', async () => {
     const spy = stubFetch(async () => new Response(null, { status: 404 }));
     await probeReachable('/api/');
     const [url, init] = spy.mock.calls[0];
     expect(url).toBe('/api/');
-    expect(init.method).toBe('HEAD');
+    expect(init.method).toBe('GET');
+    expect(init.credentials).toBe('omit');
     // A cached answer would report the last visit's connectivity, not this one.
     expect(init.cache).toBe('no-store');
     expect(init.signal).toBeInstanceOf(AbortSignal);
@@ -75,8 +76,8 @@ it('ignores an earlier successful probe after losing connectivity', async () => 
   stubFetch(() => new Promise(resolve => { respond = resolve; }));
   const beforeDisconnect = ensureReachable(true);
   reportReachable(false);
-  respond(new Response(null, { status: 204 }));
+  respond(healthy());
   expect(await beforeDisconnect).toBe(false);
-  stubFetch(async () => new Response(null, { status: 204 }));
+  stubFetch(async () => healthy());
   expect(await ensureReachable(true)).toBe(true);
 });

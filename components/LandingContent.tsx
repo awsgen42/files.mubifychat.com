@@ -5,7 +5,7 @@ import { TransferDemo } from './TransferDemo';
 import { FileIcon, LinkIcon, SendIcon } from './Icons';
 
 const steps = [
-  { Icon: SendIcon, title: 'Start a session', body: 'On the device with your files, select Start a session to get a QR code and a six-digit code.' },
+  { Icon: SendIcon, title: 'Start a session', body: 'Choose files or add text, then start a session to get a QR code and a six-digit code. You can also start with an empty session.' },
   { Icon: LinkIcon, title: 'Pair your devices', body: 'Scan the QR code with your other device or enter the six digits under Receive.' },
   { Icon: FileIcon, title: 'Share in either direction', body: 'Choose a file or paste text on either device. Save what you need before ending the session.' },
 ];

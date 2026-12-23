@@ -1,7 +1,7 @@
 import type { ParticipantRole, SessionStatus, SessionView, ShareItem } from '../shared/types';
 import { isUserItem } from '../shared/signal';
 import type { Config, Env } from './env';
-import { generateCode, hashToken, randomId, randomToken, timingSafeEqual } from './ids';
+import { hashToken, randomId, randomToken, timingSafeEqual } from './ids';
 
 /** Item as persisted. None of these fields are ever sent to clients. */
 export interface StoredItem extends ShareItem {
@@ -124,11 +124,13 @@ export function isExpired(session: StoredSession, config: Config, now: number): 
 }
 
 export async function loadSession(env: Env, code: string): Promise<StoredSession | null> {
+  if (env.room) return env.room.load();
   const raw = await env.SESSIONS.get(sessionKey(code), 'json');
   return (raw as StoredSession | null) ?? null;
 }
 
 export async function saveSession(env: Env, session: StoredSession, config: Config, now: number): Promise<void> {
+  if (env.room) return env.room.save(env, session, config);
   const expirationTtl = ttlSeconds(session, config, now);
   await Promise.all([
     env.SESSIONS.put(sessionKey(session.code), JSON.stringify(session), { expirationTtl }),
@@ -137,6 +139,7 @@ export async function saveSession(env: Env, session: StoredSession, config: Conf
 }
 
 export async function deleteSession(env: Env, session: StoredSession): Promise<void> {
+  if (env.room) return env.room.clear();
   await Promise.all([
     env.SESSIONS.delete(sessionKey(session.code)),
     env.SESSIONS.delete(sessionIdKey(session.id)),
@@ -154,48 +157,39 @@ export interface NewSession {
   token: string;
 }
 
-/**
- * Creates a session under an unused code. Collisions are vanishingly rare but
- * cheap to retry, and silently reusing a live code would cross two sessions'
- * files over.
- */
+/** Allocation is serialized by the Durable Object named after this code. */
 export async function createSession(
   env: Env,
   config: Config,
   now: number,
   oneShot: boolean,
 ): Promise<NewSession | null> {
+  if (!env.room) throw new Error('New sessions require room storage');
+  const code = env.room.code;
+  if (await env.room.storage.get('session') || await env.SESSIONS.get(sessionKey(code), 'text')) return null;
   const token = randomToken();
-  const tokenHash = await hashToken(token);
-
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const code = generateCode();
-    if (await env.SESSIONS.get(sessionKey(code), 'text')) continue;
-
-    const session: StoredSession = {
-      id: randomId(16),
-      code,
-      status: 'waiting',
-      oneShot,
-      createdAt: now,
-      lastActivity: now,
-      hardExpiresAt: now + config.maxTtlSeconds * 1000,
-      version: 1,
-      bytesUsed: 0,
-      participants: [{ role: 'host', joinedAt: now, tokenHash }],
-      items: [],
-    };
-    await saveSession(env, session, config, now);
-    return { session, token };
-  }
-  return null;
+  const session: StoredSession = {
+    id: randomId(16),
+    code,
+    status: 'waiting',
+    oneShot,
+    createdAt: now,
+    lastActivity: now,
+    hardExpiresAt: now + config.maxTtlSeconds * 1000,
+    version: 1,
+    bytesUsed: 0,
+    participants: [{ role: 'host', joinedAt: now, tokenHash: await hashToken(token) }],
+    items: [],
+  };
+  await saveSession(env, session, config, now);
+  return { session, token };
 }
 
 /** Adds the guest participant and flips the session to `active`. */
 export async function joinSession(session: StoredSession, now: number): Promise<string> {
   const token = randomToken();
   session.participants = [
-    ...session.participants.filter((p) => p.role !== 'guest'),
+    ...session.participants,
     { role: 'guest', joinedAt: now, tokenHash: await hashToken(token) },
   ];
   session.status = 'active';

@@ -15,7 +15,6 @@ import {
   ApiError,
   badRequest,
   bearerToken,
-  clientIp,
   json,
   notFound,
   readJson,
@@ -23,7 +22,6 @@ import {
   unauthorized,
 } from './http';
 import { isValidCode, randomId } from './ids';
-import { LIMITS, enforceRateLimit, enforcePollLimit, enforceUploadLimit } from './ratelimit';
 import { abortSessionUploads, abortUpload } from './multipart';
 import { adjustQuota, reserveQuota } from './quota';
 import { presignUpload } from './presign';
@@ -113,11 +111,10 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
 /* ------------------------------------------------------------------ */
 
 async function createSessionRoute(ctx: Ctx): Promise<Response> {
-  await enforceRateLimit(ctx.env, clientIp(ctx.request), LIMITS.createSession);
 
   const body = await readJson<{ oneShot?: boolean }>(ctx.request).catch(() => ({}) as { oneShot?: boolean });
   const created = await createSession(ctx.env, ctx.config, ctx.now, body.oneShot === true);
-  if (!created) throw new ApiError(503, 'no_code', 'Could not allocate a code right now. Please try again.');
+  if (!created) throw new ApiError(409, 'code_in_use', 'Code in use.');
 
   const response: CreateSessionResponse = {
     code: created.session.code,
@@ -128,9 +125,11 @@ async function createSessionRoute(ctx: Ctx): Promise<Response> {
 }
 
 async function joinRoute(ctx: Ctx, code: string): Promise<Response> {
-  await enforceRateLimit(ctx.env, clientIp(ctx.request), LIMITS.joinSession);
 
   const session = await requireLiveSession(ctx, code);
+  if (session.participants.some(p => p.role === 'guest')) {
+    throw new ApiError(409, 'already_paired', 'Both devices are connected. Start a new session to pair a different device.');
+  }
   const token = await joinSession(session, ctx.now);
   await saveSession(ctx.env, session, ctx.config, ctx.now);
 
@@ -147,16 +146,14 @@ async function joinRoute(ctx: Ctx, code: string): Promise<Response> {
  * session that is being actively watched from timing out mid-transfer.
  */
 async function stateRoute(ctx: Ctx, code: string): Promise<Response> {
-  await enforcePollLimit(ctx.env, clientIp(ctx.request));
   const { session, role } = await requireAuth(ctx, code);
-  const view = toView(session, ctx.config, role);
-
-  // Slide the window, but avoid a KV write on every single poll.
+  // Return the newly persisted deadline whenever a poll extends the room.
+  // Avoid a write for every poll while the room is active.
   if (ctx.now - session.lastActivity > (ctx.config.idleTtlSeconds * 1000) / 3) {
     session.lastActivity = ctx.now;
     await saveSession(ctx.env, session, ctx.config, ctx.now);
   }
-  return json(view);
+  return json(toView(session, ctx.config, role));
 }
 
 async function endRoute(ctx: Ctx, code: string): Promise<Response> {
@@ -173,7 +170,6 @@ async function endRoute(ctx: Ctx, code: string): Promise<Response> {
 /* ------------------------------------------------------------------ */
 
 async function sendTextRoute(ctx: Ctx, code: string): Promise<Response> {
-  await enforceRateLimit(ctx.env, clientIp(ctx.request), LIMITS.sendItem);
   const { session, role } = await requireAuth(ctx, code);
 
   const { text } = await readJson<{ text?: unknown }>(ctx.request);
@@ -214,7 +210,6 @@ async function sendTextRoute(ctx: Ctx, code: string): Promise<Response> {
  * dependency for something this rare.
  */
 async function sendSignalRoute(ctx: Ctx, code: string): Promise<Response> {
-  await enforceRateLimit(ctx.env, clientIp(ctx.request), LIMITS.sendItem);
   const { session, role } = await requireAuth(ctx, code);
 
   // Before readJson, so an oversized body is refused rather than parsed. The
@@ -247,7 +242,6 @@ async function sendSignalRoute(ctx: Ctx, code: string): Promise<Response> {
 }
 
 async function createFileItemRoute(ctx: Ctx, code: string): Promise<Response> {
-  await enforceRateLimit(ctx.env, clientIp(ctx.request), LIMITS.sendItem);
   const { session, role } = await requireAuth(ctx, code);
 
   const body = await readJson<{ name?: unknown; size?: unknown; contentType?: unknown }>(ctx.request);
@@ -268,7 +262,7 @@ async function createFileItemRoute(ctx: Ctx, code: string): Promise<Response> {
   // Charged before any bytes move, so an upload that would blow the day's
   // budget is refused up front rather than after it has been transferred.
   // Reconciled to the measured size at completion, and released on cancel.
-  await reserveQuota(ctx.env, clientIp(ctx.request), size, ctx.now);
+  await reserveQuota(ctx.env, ctx.request.headers.get('x-mf-ip') ?? 'unknown', size, ctx.now);
 
   const item: StoredItem = {
     id: randomId(8),
@@ -327,80 +321,77 @@ async function createFileItemRoute(ctx: Ctx, code: string): Promise<Response> {
   return json(response, 201);
 }
 
-/**
- * Single-request upload path: bytes stream through the Worker into R2.
- *
- * Still reachable for a multipart item, because a client loaded before
- * multipart shipped will use it regardless of what the create response said.
- * In that case the multipart upload we opened is dead weight and is aborted
- * here rather than left to the lifecycle rule.
- */
-async function proxyUploadRoute(ctx: Ctx, code: string, itemId: string): Promise<Response> {
-  const { session } = await requireAuth(ctx, code);
-  const item = requirePendingItem(session, itemId);
+/** Internal Worker-to-room protocol only. The client never sees this plan. */
+export interface UploadPlan {
+  key: string;
+  sessionId: string;
+  sessionCode: string;
+  size: number;
+  part?: { uploadId: string; number: number };
+}
 
-  if (!ctx.request.body) throw badRequest('Missing request body.');
+function authorizeUpload(ctx: Ctx, session: StoredSession, item: StoredItem, size: number): UploadPlan {
+  const length = ctx.request.headers.get('x-mf-length');
+  if (length && Number(length) !== size) throw badRequest('Upload length does not match its reservation.');
+  return { key: item.key!, sessionId: session.id, sessionCode: session.code, size };
+}
+
+async function proxyUploadRoute(ctx: Ctx, code: string, itemId: string): Promise<Response> {
+  const { session, role } = await requireAuth(ctx, code);
+  const item = requirePendingItem(session, itemId);
+  if (item.from !== role) throw unauthorized();
+  const plan = authorizeUpload(ctx, session, item, item.size ?? 0);
   if (item.uploadId) {
     await abortUpload(ctx.env, item);
     item.partSize = undefined;
+    session.lastActivity = ctx.now;
+    await saveSession(ctx.env, session, ctx.config, ctx.now);
+  } else if (ctx.now - session.lastActivity > (ctx.config.idleTtlSeconds * 1000) / 3) {
+    session.lastActivity = ctx.now;
     await saveSession(ctx.env, session, ctx.config, ctx.now);
   }
-  await ctx.env.FILES.put(item.key!, ctx.request.body, {
-    httpMetadata: { contentType: DOWNLOAD_CONTENT_TYPE },
-    customMetadata: { sessionCode: session.code, sessionId: session.id },
-  });
-  return json({ ok: true });
+  return json(plan);
 }
 
-/**
- * Receives one part. Each part is an independent request against an uploadId
- * that lives in R2, not in this Worker, so a part can be retried on its own
- * and a deploy in the middle of an upload is harmless.
- *
- * The returned etag is what the client stores and hands back at completion.
- */
 async function uploadPartRoute(ctx: Ctx, code: string, itemId: string, rawPart: string): Promise<Response> {
-  await enforceUploadLimit(ctx.env, clientIp(ctx.request));
-  const { session } = await requireAuth(ctx, code);
+  const { session, role } = await requireAuth(ctx, code);
   const item = requirePendingItem(session, itemId);
-
+  if (item.from !== role) throw unauthorized();
   if (!item.uploadId) throw badRequest('That upload is not resumable. Please start it again.');
-  if (!ctx.request.body) throw badRequest('Missing request body.');
-
   const partSize = item.partSize ?? UPLOAD_PART_BYTES;
-  const partNumber = Number(rawPart);
-  const total = partCount(item.size ?? 0, partSize);
-  if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > total) {
+  const number = Number(rawPart);
+  const size = item.size ?? 0;
+  if (!Number.isInteger(number) || number < 1 || number > partCount(size, partSize)) {
     throw badRequest('That part number is not part of this upload.');
   }
-
-  // Without this the part number is the only bound on how much can be sent:
-  // the declared size buys N part slots, and each slot would otherwise accept
-  // a body up to the Workers request limit. At a 1 GB declared size that is
-  // 41 slots of 100 MB — four times the file, transferred and charged against
-  // nothing, which would make the daily byte quota meaningless.
-  const declaredLength = Number(ctx.request.headers.get('content-length'));
-  if (!Number.isInteger(declaredLength) || declaredLength < 0) {
-    throw badRequest('A part must declare its length.');
-  }
-  if (declaredLength > partSize) {
-    throw tooLarge(`A part may not exceed ${formatLimit(partSize)}.`);
-  }
-
-  const uploaded = await ctx.env.FILES
-    .resumeMultipartUpload(item.key!, item.uploadId)
-    .uploadPart(partNumber, ctx.request.body);
-
-  // A large upload can outlast the idle window on its own, and the client's
-  // poller — which is what normally slides it — stops while the tab is
-  // backgrounded. Slide it here too, throttled exactly as stateRoute is, so a
-  // long upload costs at most one extra write per third of the window.
+  const plan = authorizeUpload(ctx, session, item, Math.min(partSize, size - (number - 1) * partSize));
+  plan.part = { uploadId: item.uploadId, number };
   if (ctx.now - session.lastActivity > (ctx.config.idleTtlSeconds * 1000) / 3) {
     session.lastActivity = ctx.now;
     await saveSession(ctx.env, session, ctx.config, ctx.now);
   }
+  return json(plan);
+}
 
-  return json({ partNumber: uploaded.partNumber, etag: uploaded.etag });
+/** The original edge Worker streams bytes into R2 outside the room's queue.
+ * FixedLengthStream also handles a reverse proxy stripping Content-Length.
+ */
+export async function streamUpload(env: Env, request: Request, plan: UploadPlan): Promise<Response> {
+  const { readable, writable } = new FixedLengthStream(plan.size);
+  const source = request.body ?? new Response(new Uint8Array(0)).body!;
+  const pump = source.pipeTo(writable);
+  if (plan.part) {
+    const upload = env.FILES.resumeMultipartUpload(plan.key, plan.part.uploadId);
+    const [part] = await Promise.all([upload.uploadPart(plan.part.number, readable), pump]);
+    return json({ partNumber: part.partNumber, etag: part.etag });
+  }
+  const [object] = await Promise.all([env.FILES.put(plan.key, readable, {
+    onlyIf: { etagDoesNotMatch: '*' },
+    httpMetadata: { contentType: DOWNLOAD_CONTENT_TYPE },
+    customMetadata: { sessionCode: plan.sessionCode, sessionId: plan.sessionId },
+  }), pump]);
+  if (!object) throw new ApiError(409, 'duplicate_upload', 'This file already has an upload.');
+  return json({ ok: true });
 }
 
 /**
@@ -413,6 +404,7 @@ async function cancelItemRoute(ctx: Ctx, code: string, itemId: string): Promise<
   const item = session.items.find((i) => i.id === itemId);
   if (!item || item.kind !== 'file') throw notFound('Unknown upload.');
   if (item.state !== 'pending') throw badRequest('That upload has already been completed.');
+  if (item.from !== role) throw unauthorized();
 
   await abortUpload(ctx.env, item);
   // Best-effort: a single-PUT upload may already have written the object.
@@ -423,7 +415,7 @@ async function cancelItemRoute(ctx: Ctx, code: string, itemId: string): Promise<
   // reservation was for the whole declared size, so returning it is closer to
   // the truth than keeping it — and it stops a flaky connection burning the
   // day's budget on uploads that never landed.
-  await adjustQuota(ctx.env, clientIp(ctx.request), -(item.size ?? 0), ctx.now);
+  await adjustQuota(ctx.env, ctx.request.headers.get('x-mf-ip') ?? 'unknown', -(item.size ?? 0), ctx.now);
   session.items = session.items.filter((i) => i.id !== itemId);
   touch(session, ctx.now);
   await saveSession(ctx.env, session, ctx.config, ctx.now);
@@ -440,6 +432,7 @@ async function completeUploadRoute(ctx: Ctx, code: string, itemId: string): Prom
   const { session, role } = await requireAuth(ctx, code);
   const item = requirePendingItem(session, itemId);
 
+  if (item.from !== role) throw unauthorized();
   if (item.uploadId) await assembleParts(ctx, session, item);
 
   const object = await ctx.env.FILES.head(item.key!);
@@ -458,11 +451,11 @@ async function completeUploadRoute(ctx: Ctx, code: string, itemId: string): Prom
     await saveSession(ctx.env, session, ctx.config, ctx.now);
     // The bytes did move, so the day's budget keeps whatever was actually
     // sent; only the difference from the reservation is corrected.
-    await adjustQuota(ctx.env, clientIp(ctx.request), actual - declared, ctx.now);
+    await adjustQuota(ctx.env, ctx.request.headers.get('x-mf-ip') ?? 'unknown', actual - declared, ctx.now);
     throw tooLarge('That upload exceeded the size limit and was discarded.');
   }
 
-  await adjustQuota(ctx.env, clientIp(ctx.request), actual - declared, ctx.now);
+  await adjustQuota(ctx.env, ctx.request.headers.get('x-mf-ip') ?? 'unknown', actual - declared, ctx.now);
   session.bytesUsed = projected;
   item.size = actual;
   item.state = 'ready';
@@ -515,12 +508,13 @@ async function downloadRoute(ctx: Ctx, code: string, itemId: string): Promise<Re
     }
   }
 
-  item.downloads += 1;
-  // The object itself is left for the cleanup job; deleting it mid-stream would
-  // truncate the response the recipient is still reading.
-  if (session.oneShot) item.state = 'consumed';
-  touch(session, ctx.now);
-  await saveSession(ctx.env, session, ctx.config, ctx.now);
+  if (session.oneShot) {
+    // Claim the item before releasing the room queue or returning the stream.
+    item.downloads += 1;
+    item.state = 'consumed';
+    touch(session, ctx.now);
+    await saveSession(ctx.env, session, ctx.config, ctx.now);
+  }
 
   return new Response(object.body, { status, headers });
 }
@@ -606,7 +600,7 @@ async function requireAuth(ctx: Ctx, code: string): Promise<Authed> {
   return { session, role };
 }
 
-async function purgeObjects(env: Env, session: StoredSession): Promise<void> {
+export async function purgeObjects(env: Env, session: StoredSession): Promise<void> {
   const keys = session.items.map((i) => i.key).filter((k): k is string => Boolean(k));
   if (keys.length > 0) await env.FILES.delete(keys);
 }

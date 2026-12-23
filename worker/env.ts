@@ -8,6 +8,12 @@ export interface RateLimiterBinding {
 
 export interface Env {
   SESSIONS: KVNamespace;
+  TRANSFER_ROOMS: DurableObjectNamespace;
+  CREATE_LIMITER: RateLimiterBinding;
+  JOIN_LIMITER: RateLimiterBinding;
+  SEND_LIMITER: RateLimiterBinding;
+  /** Injected per request inside a v2 room. Legacy KV sessions do not have this. */
+  room?: import('./room-storage').RoomStorage;
   FILES: R2Bucket;
   ASSETS: Fetcher;
   POLL_LIMITER: RateLimiterBinding;
