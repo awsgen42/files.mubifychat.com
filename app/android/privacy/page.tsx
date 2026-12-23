@@ -35,7 +35,7 @@ export default function AndroidPrivacyPage() {
       <main className="policy">
         <section className="policy-lead">
           <LibraryIcon path="/tools" />
-          <p className="mb-2 text-sm font-medium text-muted-foreground">MubiLabs · Android · Version 0.20.0</p>
+          <p className="mb-2 text-sm font-medium text-muted-foreground">MubiLabs · Android · Version 0.20.1</p>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">MubiFiles Privacy Policy</h1>
           <p className="mt-3 leading-relaxed">MubiFiles shares files directly between nearby Android phones. You do not need an account. MubiLabs does not run a transfer server, receive your transfers or use advertising or analytics services in the app.</p>
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
@@ -65,7 +65,7 @@ export default function AndroidPrivacyPage() {
             <section id="what-the-other-phone-receives">
               <h2 className="text-xl font-semibold tracking-tight">What the other phone receives</h2>
               <p className="mt-3 leading-relaxed">
-                You choose files through Android, a sharing app or the file browser. With permission, MubiFiles can browse audio and, on Android 12 and earlier, other shared media. It reads file information and content to show previews, prepare transfers and check integrity.
+                You choose files through Android, a sharing app or the file browser. You can allow MubiFiles to browse photos, videos or audio in its own gallery. On Android 14 and later you can limit photo and video access to selected items. You can also choose individual files with Android. It reads file information and content to show previews, prepare transfers and check integrity.
               </p>
               <p className="mt-3 leading-relaxed">
                 When you offer a transfer, the other phone can see file names, sizes and transfer details before accepting. These details can include identifiers, checksums and resume positions. Accepted files can contain personal information and embedded metadata, including photo locations. Only send content you have permission to share. The recipient controls any copies they keep.
@@ -95,7 +95,7 @@ export default function AndroidPrivacyPage() {
                 Queued or interrupted transfers can leave partial files, prepared contact cards or checklists, source references, checksums and progress records in private storage. Recovery expires after 24 hours without a refresh. Android may delay cleanup. Discard a pending transfer to remove its recovery data.
               </p>
               <p className="mt-3 leading-relaxed">
-                You can revoke permissions in Android settings. Clearing app storage or uninstalling removes local app data. This cannot recall sent files or delete saved copies, imported contacts or reports outside MubiFiles. Manage those copies with the recipient or the app or service that holds them.
+                In Files, Allow folder access lets MubiFiles remember read access to a folder you choose. Use Forget folder to remove that saved access. Open folder and Choose files are for one-time use. You can revoke media permissions in Android settings. Clearing app storage or uninstalling removes local app data. This cannot recall sent files or delete saved copies, imported contacts or reports outside MubiFiles. Manage those copies with the recipient or the app or service that holds them.
               </p>
             </section>
             <section id="contact">
