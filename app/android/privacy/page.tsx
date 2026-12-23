@@ -35,7 +35,7 @@ export default function AndroidPrivacyPage() {
       <main className="policy">
         <section className="policy-lead">
           <LibraryIcon path="/tools" />
-          <p className="mb-2 text-sm font-medium text-muted-foreground">MubiLabs · Android · Version 0.20.1</p>
+          <p className="mb-2 text-sm font-medium text-muted-foreground">MubiLabs · Android · Version 0.20.2</p>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">MubiFiles Privacy Policy</h1>
           <p className="mt-3 leading-relaxed">MubiFiles shares files directly between nearby Android phones. You do not need an account. MubiLabs does not run a transfer server, receive your transfers or use advertising or analytics services in the app.</p>
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
@@ -93,6 +93,9 @@ export default function AndroidPrivacyPage() {
               </p>
               <p className="mt-3 leading-relaxed">
                 Queued or interrupted transfers can leave partial files, prepared contact cards or checklists, source references, checksums and progress records in private storage. Recovery expires after 24 hours without a refresh. Android may delay cleanup. Discard a pending transfer to remove its recovery data.
+              </p>
+              <p className="mt-3 leading-relaxed">
+                In direct preview and development builds, Browse phone storage is optional. On Android 11 and later it opens All files access in Android settings. Android gives broad read and write access to shared storage. The file browser uses this to list folders, preview files and read items you choose to send. It does not edit or delete your originals. Turn it off under Special app access in Android settings. Android 8 and 9 use storage read permission. Google Play builds and Android 10 use the Android folder picker instead.
               </p>
               <p className="mt-3 leading-relaxed">
                 In Files, Allow folder access lets MubiFiles remember read access to a folder you choose. Use Forget folder to remove that saved access. Open folder and Choose files are for one-time use. You can revoke media permissions in Android settings. Clearing app storage or uninstalling removes local app data. This cannot recall sent files or delete saved copies, imported contacts or reports outside MubiFiles. Manage those copies with the recipient or the app or service that holds them.
