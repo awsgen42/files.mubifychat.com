@@ -10,15 +10,15 @@
  * belongs next to the markup that shows it.
  */
 
-export const SEND_HEADING = 'Send something';
+export const SEND_HEADING = 'Send';
 export const SEND_BODY =
-  'Start a session on this device, then open Mubifiles on the other one and enter the code.';
+  'Get a code to pair your other device.';
 
-export const RECEIVE_HEADING = 'Receive something';
-export const RECEIVE_BODY = 'Enter the 6-digit code shown on the other device.';
+export const RECEIVE_HEADING = 'Receive';
+export const RECEIVE_BODY = 'Enter the code from the sending device.';
 
 export const ONE_SHOT_LABEL = 'One-time download';
-export const ONE_SHOT_HINT = "Each file can be downloaded once, then it's gone.";
+export const ONE_SHOT_HINT = 'Each file can be downloaded once.';
 
 export const START_ACTION = 'Start a session';
 export const CONNECT_ACTION = 'Connect';

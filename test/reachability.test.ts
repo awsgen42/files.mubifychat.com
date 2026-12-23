@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { probeReachable } from '../lib/reachability';
+import { ensureReachable, probeReachable, reportReachable } from '../lib/reachability';
 
 /**
  * The probe answers one question: did anything answer at all.
@@ -68,4 +68,15 @@ describe('probeReachable', () => {
     await probeReachable('/api/');
     expect(clear).toHaveBeenCalled();
   });
+});
+
+it('ignores an earlier successful probe after losing connectivity', async () => {
+  let respond!: (response: Response) => void;
+  stubFetch(() => new Promise(resolve => { respond = resolve; }));
+  const beforeDisconnect = ensureReachable(true);
+  reportReachable(false);
+  respond(new Response(null, { status: 204 }));
+  expect(await beforeDisconnect).toBe(false);
+  stubFetch(async () => new Response(null, { status: 204 }));
+  expect(await ensureReachable(true)).toBe(true);
 });

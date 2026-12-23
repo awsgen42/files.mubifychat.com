@@ -19,6 +19,7 @@ import { useShareSession } from '@/lib/useShareSession';
 export default function Home() {
   const share = useShareSession();
   const reachable = useReachability();
+  const [action, setAction] = useState<'create' | 'join'>();
   const [initialCode, setInitialCode] = useState<string>();
 
   // A scanned QR opens `/?code=123456`; strip it from the URL afterwards so a
@@ -35,7 +36,10 @@ export default function Home() {
   // Once the code has done its job, forget it — otherwise ending the session
   // drops us back to the start screen and it auto-joins the dead code again.
   useEffect(() => {
-    if (share.session) setInitialCode(undefined);
+    if (share.session) {
+      setInitialCode(undefined);
+      setAction(undefined);
+    }
   }, [share.session]);
 
   const pairingUrl = useMemo(() => {
@@ -44,13 +48,7 @@ export default function Home() {
   }, [share.session]);
 
   return (
-    // The only container on the page. Header, app area, marketing block and
-    // footer are all direct children, so every block shares one left and right
-    // edge at every width — the thing that was broken when the marketing block
-    // carried a narrower max-width of its own and the page stepped inward
-    // partway down. Prose is kept readable by capping paragraphs inside the
-    // cards, not by narrowing the cards.
-    <div className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col px-4 py-6 sm:px-6 sm:py-10 lg:max-w-5xl">
+    <div className={share.session ? 'site-frame in-session' : 'site-frame home'}>
       <SiteHeader
         path="/"
         actions={
@@ -91,7 +89,7 @@ export default function Home() {
         </div>
       )}
 
-      {share.error && (
+      {share.error && (share.session || action !== 'join') && (
         <div
           role="alert"
           className="glass mt-5 flex items-start gap-2.5 rounded-xl border-danger/30 bg-danger/10 p-3.5 text-sm text-danger"
@@ -110,7 +108,7 @@ export default function Home() {
           StartScreen from the start reserves exactly the right space at every
           viewport, with its controls disabled until the session restore
           settles. It also means crawlers see the actual UI, not a spinner. */}
-      <main className="mt-5 flex-1 sm:mt-6">
+      <main className="grow">
         {share.session ? (
           /* The code and QR are reference material once you have read them,
              so they become a rail; the composer and the item list are what you
@@ -187,20 +185,19 @@ export default function Home() {
           />
         ) : (
           <StartScreen
+            key={initialCode ?? 'manual'}
             busy={share.busy || !share.ready}
             offline={!reachable}
             initialCode={initialCode}
-            onCreate={(oneShot) => void share.create(oneShot)}
-            onJoin={(code) => void share.join(code)}
+            pending={share.busy ? action : undefined}
+            joinError={action === 'join' ? share.error : null}
+            onDismiss={share.clearError}
+            onCreate={(oneShot) => { setAction('create'); void share.create(oneShot); }}
+            onJoin={(code) => { setAction('join'); void share.join(code); }}
           />
         )}
+        {!share.session && <LandingContent />}
       </main>
-
-      {/* Rendered whenever no session is open, which is also the state the
-          static export is prerendered in — so this copy is in the HTML a
-          crawler receives, before any JavaScript runs. */}
-      {!share.session && <LandingContent />}
-
       <SiteFooter />
     </div>
   );

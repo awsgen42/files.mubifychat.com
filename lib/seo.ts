@@ -101,3 +101,31 @@ export function buildArticleSchema(
     publisher: { '@type': 'Organization', name: 'Mubifiles', url: `${SITE_URL}/` },
   };
 }
+
+export const HOME_DESCRIPTION =
+  'Send files and text between browsers with a QR scan or a six-digit code. No account or app needed. Files are deleted when the session ends.';
+
+/** schema.org WebApplication, emitted into the static HTML at build time. */
+export const webAppSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'WebApplication',
+  name: 'Mubifiles',
+  url: SITE_URL,
+  description: HOME_DESCRIPTION,
+  applicationCategory: 'UtilitiesApplication',
+  operatingSystem: 'Any (web browser)',
+  browserRequirements: 'Requires JavaScript.',
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
+  featureList: [
+    'Share text between devices with a 6-digit code',
+    'Send files directly from a phone to a PC',
+    'QR code pairing',
+    'Automatic expiry after 15 minutes of inactivity',
+    'Optional one-time downloads',
+    'No account required',
+  ],
+};

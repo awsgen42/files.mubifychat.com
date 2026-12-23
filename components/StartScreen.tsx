@@ -1,24 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import {
-  CONNECT_ACTION,
-  ONE_SHOT_HINT,
-  ONE_SHOT_LABEL,
-  RECEIVE_BODY,
-  RECEIVE_HEADING,
-  SEND_BODY,
-  SEND_HEADING,
-  START_ACTION,
-} from '@/lib/copy';
-import { AppColumns } from './AppColumns';
-import { LinkIcon, UploadIcon } from './Icons';
-import { Button, Card } from './ui';
+import { TransferArt } from './TransferArt';
+import { SendIcon, LinkIcon, LockIcon } from './Icons';
+import { CONNECT_ACTION, START_ACTION, ONE_SHOT_LABEL, ONE_SHOT_HINT, SEND_HEADING, SEND_BODY, RECEIVE_HEADING, RECEIVE_BODY } from '@/lib/copy';
 
 const CODE_LENGTH = 6;
 
 interface StartScreenProps {
   busy: boolean;
+  pending?: 'create' | 'join';
+  joinError: string | null;
+  onDismiss: () => void;
   /** No connection: both actions would hang, so neither is offered. */
   offline?: boolean;
   /** Prefilled from a scanned QR link (?code=123456). */
@@ -27,14 +20,20 @@ interface StartScreenProps {
   onJoin: (code: string) => void;
 }
 
-export function StartScreen({ busy, offline = false, initialCode, onCreate, onJoin }: StartScreenProps) {
+export function StartScreen({
+  busy, offline = false, initialCode, pending, joinError, onDismiss, onCreate, onJoin,
+}: StartScreenProps) {
   // Everything that would reach the network is gated on this, including the
   // auto-join below — a scanned QR must not fire a doomed request either.
   const blocked = busy || offline;
   const [code, setCode] = useState(initialCode ?? '');
   const [oneShot, setOneShot] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
   const attemptedRef = useRef<string | null>(null);
+
+  const alert = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (joinError) alert.current?.scrollIntoView({ block: 'nearest' });
+  }, [joinError]);
 
   // Joining as soon as the sixth digit lands removes a tap on mobile, but only
   // once per code so a rejected join doesn't retry in a loop.
@@ -45,74 +44,77 @@ export function StartScreen({ busy, offline = false, initialCode, onCreate, onJo
     }
   }, [code, blocked, onJoin]);
 
-  const send = (
-    <Card>
-      <h2 className="text-base font-semibold">{SEND_HEADING}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">{SEND_BODY}</p>
-
-      <label className="glass-input mt-4 flex cursor-pointer items-start gap-3 p-3">
-        <input
-          type="checkbox"
-          checked={oneShot}
-          onChange={(event) => setOneShot(event.target.checked)}
-          className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
-        />
-        <span className="text-sm">
-          <span className="font-medium">{ONE_SHOT_LABEL}</span>
-          <span className="block text-muted-foreground">{ONE_SHOT_HINT}</span>
-        </span>
-      </label>
-
-      <Button className="mt-4 w-full" onClick={() => onCreate(oneShot)} disabled={blocked}>
-        <UploadIcon />
-        {START_ACTION}
-      </Button>
-    </Card>
-  );
-
-  const receive = (
-    // Centred at lg only: the two cards form one equal-height band there, and
-    // Receive has less to say than Send, so top-aligning it would leave a void
-    // under it. Below lg the cards are their own height and this is a no-op.
-    <Card className="lg:flex lg:flex-col lg:justify-center">
-      <h2 className="text-base font-semibold">{RECEIVE_HEADING}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">{RECEIVE_BODY}</p>
-
-      <form
-        className="mt-4 flex flex-col gap-3 sm:flex-row"
-        onSubmit={(event) => {
+  return (
+    <>
+      <div className="hero">
+        <div>
+          <h1>Share files across<br /><span>your devices.</span></h1>
+          <p>Send files and text with a QR scan or a six-digit code. No account or app needed.</p>
+        </div>
+        <TransferArt />
+      </div>
+      <div className="transfer-grid">
+        <section className="transfer-pane">
+          <div className="action-label">
+            <span className="action-glyph"><SendIcon width={25} height={25} /></span>
+            <h2>{SEND_HEADING}</h2>
+          </div>
+          <p>{SEND_BODY}</p>
+          <label className="once-option">
+            <span>{ONE_SHOT_LABEL}<small>{ONE_SHOT_HINT}</small></span>
+            <input type="checkbox" checked={oneShot} onChange={(event) => setOneShot(event.target.checked)} />
+          </label>
+          <button type="button" className="action-button start" onClick={() => onCreate(oneShot)} disabled={blocked}>
+            {pending === 'create' ? 'Starting…' : START_ACTION}
+          </button>
+        </section>
+        <form className="transfer-pane receive" onSubmit={(event) => {
           event.preventDefault();
-          if (code.length === CODE_LENGTH && !blocked) {
+          if (!blocked && code.length === CODE_LENGTH) {
             attemptedRef.current = code;
             onJoin(code);
           }
-        }}
-      >
-        <input
-          ref={inputRef}
-          value={formatInput(code)}
-          onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH))}
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          pattern="[0-9]*"
-          placeholder="000 000"
-          aria-label="Session code"
-          disabled={offline}
-          className="glass-input w-full flex-1 px-4 py-3 text-center font-mono text-2xl tracking-[0.3em] outline-none placeholder:text-muted-foreground/40 sm:text-left"
-        />
-        <Button type="submit" variant="secondary" disabled={blocked || code.length !== CODE_LENGTH}>
-          <LinkIcon />
-          {CONNECT_ACTION}
-        </Button>
-      </form>
-    </Card>
+        }}>
+          <div className="action-label">
+            <span className="action-glyph">
+              <svg width="25" height="25" viewBox="0 0 24 24" strokeWidth="1.8" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 3v11m-4-4 4 4 4-4M5 9l-2.5 6v4a2 2 0 0 0 2 2h15a2 2 0 0 0 2-2v-4L19 9M3 15h5l1.5 2h5l1.5-2h5" />
+              </svg>
+            </span>
+            <h2>{RECEIVE_HEADING}</h2>
+          </div>
+          <p>{RECEIVE_BODY}</p>
+          <div className="pin">
+            <input aria-label="Session code" type="text" inputMode="numeric" autoComplete="one-time-code"
+              value={code} disabled={offline} readOnly={busy}
+              aria-describedby={joinError ? 'join-error' : undefined}
+              aria-invalid={Boolean(joinError)}
+              onClick={(event) => { if (code.length === CODE_LENGTH) event.currentTarget.select(); }}
+              onChange={(event) => {
+                if (joinError) onDismiss();
+                const digits = event.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH);
+                if (digits.length < CODE_LENGTH) attemptedRef.current = null;
+                setCode(digits);
+              }}
+            />
+            <span className="digits" aria-hidden="true">
+              {Array.from({length: CODE_LENGTH}, (_, i) => (
+                <span key={i} className={code[i] ? 'filled' : i === code.length ? 'next' : ''}>{code[i] || '0'}</span>
+              ))}
+            </span>
+          </div>
+          {joinError && (
+            <div id="join-error" role="alert" ref={alert} className="join-error">
+              <span>{joinError}</span>
+              <button type="button" onClick={onDismiss}>Dismiss</button>
+            </div>
+          )}
+          <button type="submit" className="action-button connect" disabled={blocked || code.length !== CODE_LENGTH}>
+            <LinkIcon />{pending === 'join' ? 'Connecting…' : CONNECT_ACTION}
+          </button>
+        </form>
+      </div>
+      <p className="expiry"><LockIcon width={17} height={17} />Files are deleted when the session ends.</p>
+    </>
   );
-
-  // Equal halves: sending and receiving are two choices of equal standing, and
-  // nothing we know yet says a desktop visitor wants one over the other.
-  return <AppColumns arrangement="even" lead={send} trail={receive} />;
-}
-
-function formatInput(code: string): string {
-  return code.length > 3 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
 }

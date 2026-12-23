@@ -1,3 +1,4 @@
+import { LibraryIcon } from './LibraryIcon';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { SiteFooter } from '@/components/SiteFooter';
@@ -57,10 +58,10 @@ export function ContentPageShell({
   children: ReactNode;
 }) {
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col px-4 py-6 sm:px-6 sm:py-10">
+    <div className="site-frame inner">
       <SiteHeader path={path} />
 
-      <nav aria-label="Breadcrumb" className="mt-6 text-xs text-muted-foreground">
+      <nav aria-label="Breadcrumb" className="crumbs">
         <ol className="flex items-center gap-1.5">
           <li>
             <Link href="/" className="hover:text-foreground">
@@ -68,23 +69,23 @@ export function ContentPageShell({
             </Link>
           </li>
           <li aria-hidden="true">/</li>
+          {tool && <><li><Link href="/tools">Tools</Link></li><li aria-hidden="true">/</li></>}
+          {article && <><li><Link href="/blog">Blog</Link></li><li aria-hidden="true">/</li></>}
           <li aria-current="page" className="text-foreground">
             {breadcrumbName}
           </li>
         </ol>
       </nav>
 
-      <main className="mt-4 grid gap-4 sm:gap-5">
+      <main className={path === '/tools' || path === '/blog' ? 'index-page' : tool ? 'reading workspace' : 'reading'}>
         {/* Kept deliberately short: on a 390px screen every line here is a
             line between the visitor and the tool. The full explanation lives
             below it, where it is still indexed and still read by anyone who
             wants it. */}
         {title && (
-          <section className="glass card p-5 sm:p-6">
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
-            {subhead && (
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">{subhead}</p>
-            )}
+          <section className="tool-heading">
+            {tool && <LibraryIcon path={path} />}
+            <div><h1>{title}</h1>{subhead && <p>{subhead}</p>}</div>
           </section>
         )}
         {tool}
@@ -118,14 +119,14 @@ export function ContentPageShell({
 /** The end-of-page call to action, identical across content pages. */
 export function ContentPageCta({ heading, body }: { heading: string; body: string }) {
   return (
-    <section className="glass card p-5 text-center sm:p-6">
+    <section className="continue">
       <h2 className="text-lg font-semibold">{heading}</h2>
       <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{body}</p>
       <Link
         href="/"
         className="mt-4 inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-accent-foreground shadow-lg shadow-accent/25 transition-all duration-200 hover:shadow-accent/40 hover:brightness-110 active:scale-[0.98]"
       >
-        Start a session →
+        Start a session
       </Link>
     </section>
   );

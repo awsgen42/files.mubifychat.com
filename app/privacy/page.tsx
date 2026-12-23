@@ -44,7 +44,10 @@ export default function PrivacyPage() {
   return (
     <ContentPageShell breadcrumbName="Privacy" path={PATH}>
       <section className="glass card p-5 sm:p-6">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Privacy</h1>
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Website privacy policy</h1>
+        <p className="mt-3">For the Android app, read the{' '}
+          <Link className="text-accent underline underline-offset-4" href="/android/privacy">Android privacy policy</Link>.
+        </p>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
           Mubifiles has no accounts, no analytics, no advertising and no tracking cookies. This page
           describes what the service actually does with what you send it. It is written from the

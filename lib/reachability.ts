@@ -57,6 +57,8 @@ export async function probeReachable(url: string, timeoutMs: number = PROBE_TIME
 
 let reachable = true;
 let checkedAt = 0;
+// A delayed response must not undo a more recent offline event or poll result.
+let readingVersion = 0;
 /**
  * True while a session's poll loop is running. That loop hits the API every
  * few seconds already, so its outcome is a better reachability signal than a
@@ -72,6 +74,7 @@ function emit(): void {
 
 /** Records a reading from anywhere — a probe, or a poll that succeeded. */
 export function reportReachable(value: boolean): void {
+  readingVersion++;
   checkedAt = Date.now();
   if (reachable === value) return;
   reachable = value;
@@ -98,9 +101,10 @@ export async function ensureReachable(force = false): Promise<boolean> {
   if (pollDriven) return reachable;
   if (!force && Date.now() - checkedAt < REACHABILITY_TTL_MS) return reachable;
 
+  const version = ++readingVersion;
   const result = await probeReachable(api.probeUrl());
-  reportReachable(result);
-  return result;
+  if (version === readingVersion) reportReachable(result);
+  return reachable;
 }
 
 /* ------------------------------------------------------------------ */

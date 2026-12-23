@@ -1,3 +1,4 @@
+import { LibraryIcon } from '@/components/LibraryIcon';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ContentPageCta, ContentPageShell } from '@/components/ContentPageShell';
@@ -15,37 +16,29 @@ export const metadata: Metadata = pageMetadata({
 
 export default function BlogIndexPage() {
   return (
-    <ContentPageShell breadcrumbName="Notes" path={PATH} title={BLOG_TITLE} subhead={BLOG_DESCRIPTION}>
-      <section className="glass card p-5 sm:p-6">
-        <h2 className="sr-only">Posts</h2>
-        <ul className="grid gap-5">
+    <ContentPageShell breadcrumbName="Blog" path={PATH}>
+      <section className="journal">
+        <div className="directory-title"><div>
+          <h1>{BLOG_TITLE}</h1>
+          <p>Practical guides from the people who build MubiFiles.</p>
+        </div></div>
+        <ul>
           {POSTS.map((post) => (
             <li key={post.slug}>
-              <Link
-                href={`/blog/${post.slug}`}
-                className="group block rounded-xl -m-2 p-2 transition-colors hover:bg-accent-soft"
-              >
-                <p className="text-xs text-muted-foreground">
+              <Link href={`/blog/${post.slug}`} className="post-preview">
+                <div className="cover" aria-hidden="true">
+                  <LibraryIcon path={post.slug.includes('email') ? 'email' : post.tool.path} />
+                </div>
+                <div>
                   <time dateTime={post.published}>{formatPublished(post.published)}</time>
-                </p>
-                <p className="mt-1 font-medium group-hover:text-accent">{post.title}</p>
-                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{post.hook}</p>
+                  <h2>{post.title}</h2>
+                  <p>{post.hook}</p>
+                </div>
               </Link>
             </li>
           ))}
         </ul>
       </section>
-
-      <section className="glass card p-5 sm:p-6">
-        <h2 className="text-lg font-semibold">Why there are only five</h2>
-        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          Because each one had to contain something we could only write after building the thing it
-          describes — a measurement, a failure we hit, a piece of behaviour we checked rather than
-          assumed. There is no shortage of topics; there is a shortage of posts that would be worse
-          if someone else wrote them.
-        </p>
-      </section>
-
       <ContentPageCta
         heading="Move a file between two devices"
         body="A six-digit code on each end. No account, nothing to install, and the session deletes itself."

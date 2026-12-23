@@ -1,13 +1,12 @@
 import type { Metadata, Viewport } from 'next';
-import { OG_IMAGE, SITE_URL } from '@/lib/seo';
+import { HOME_DESCRIPTION as DESCRIPTION, OG_IMAGE, SITE_URL } from '@/lib/seo';
 import { ServiceWorker } from '@/components/ServiceWorker';
 import { THEME_BACKGROUND } from '@/lib/theme';
 import { themeBootstrapScript } from '@/lib/useTheme';
+import '@fontsource-variable/inter/wght.css';
 import './globals.css';
 
-const TITLE = 'Mubifiles — instant file & text sharing between devices';
-const DESCRIPTION =
-  'Move text and files between your phone and your PC in seconds. No app, no account — just a 6-digit code or a QR scan. Files are deleted automatically when the session closes.';
+const TITLE = 'MubiFiles | Share files and text between devices';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -90,43 +89,11 @@ export const viewport: Viewport = {
   ],
 };
 
-/** schema.org WebApplication, emitted into the static HTML at build time. */
-const structuredData = {
-  '@context': 'https://schema.org',
-  '@type': 'WebApplication',
-  name: 'Mubifiles',
-  url: SITE_URL,
-  description: DESCRIPTION,
-  applicationCategory: 'UtilitiesApplication',
-  operatingSystem: 'Any (web browser)',
-  browserRequirements: 'Requires JavaScript.',
-  offers: {
-    '@type': 'Offer',
-    price: '0',
-    priceCurrency: 'USD',
-  },
-  featureList: [
-    'Share text between devices with a 6-digit code',
-    'Send files directly from a phone to a PC',
-    'QR code pairing',
-    'Automatic expiry after 15 minutes of inactivity',
-    'Optional one-time downloads',
-    'No account required',
-  ],
-};
-
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBootstrapScript }} />
-        {/* WebApplication describes the product, so it belongs site-wide.
-            FAQPage does not: it is emitted per page, next to the questions it
-            describes, so a page can never advertise an FAQ it doesn't show. */}
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
-        />
       </head>
       <body>
         {children}

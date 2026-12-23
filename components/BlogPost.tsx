@@ -19,10 +19,10 @@ export function BlogPostPage({ post, children }: { post: Post; children: ReactNo
       path={`/blog/${post.slug}`}
       article={{ headline: post.title, description: post.description, published: post.published }}
     >
-      <section className="glass card p-5 sm:p-6">
+      <section className="article-top">
         <p className="text-xs text-muted-foreground">
           <Link href="/blog" className="hover:text-foreground">
-            Notes
+            Blog
           </Link>{' '}
           ·{' '}
           {/* Machine-readable and human-readable from the same value, so they
@@ -35,8 +35,8 @@ export function BlogPostPage({ post, children }: { post: Post; children: ReactNo
 
       {children}
 
-      <section className="glass card p-5 sm:p-6">
-        <h2 className="text-lg font-semibold">The tool this is about</h2>
+      <section className="article-tool">
+        <h2 className="text-lg font-semibold">Try it in your browser</h2>
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           Everything described here runs in your browser, on your own device, with nothing uploaded.
         </p>
@@ -44,7 +44,7 @@ export function BlogPostPage({ post, children }: { post: Post; children: ReactNo
           href={post.tool.path}
           className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-accent-foreground shadow-lg shadow-accent/25 transition-all duration-200 hover:shadow-accent/40 hover:brightness-110 active:scale-[0.98]"
         >
-          Open {post.tool.name} →
+          Open {post.tool.name}
         </Link>
       </section>
 
@@ -59,7 +59,7 @@ export function BlogPostPage({ post, children }: { post: Post; children: ReactNo
 /** A prose section. Posts are mostly these, so the markup lives in one place. */
 export function Prose({ heading, children }: { heading?: string; children: ReactNode }) {
   return (
-    <section className="glass card p-5 sm:p-6">
+    <section className="prose-block">
       {heading && <h2 className="text-lg font-semibold">{heading}</h2>}
       <div className="mt-3 grid gap-3 text-sm leading-relaxed text-muted-foreground sm:text-base [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:text-foreground [&_code]:font-mono [&_code]:text-[13px] [&_strong]:font-medium [&_strong]:text-foreground">
         {children}
@@ -97,7 +97,7 @@ export function ToolPostLink({ toolPath }: { toolPath: string }) {
               href={`/blog/${post.slug}`}
               className="inline-flex min-h-11 items-center text-sm font-medium text-accent underline underline-offset-4 hover:brightness-110"
             >
-              {post.title} →
+              {post.title}
             </Link>
             <p className="text-sm leading-relaxed text-muted-foreground">{post.hook}</p>
           </li>

@@ -52,6 +52,7 @@ export const ROUTE_META: Record<string, RouteMeta> = {
   '/blog/extract-frames-from-video-without-uploading/': { changefreq: 'yearly', priority: 0.6 },
   '/blog/the-risk-of-uploading-files-to-online-tools/': { changefreq: 'yearly', priority: 0.6 },
   '/report/': { changefreq: 'yearly', priority: 0.3 },
+  '/android/privacy/': { changefreq: 'monthly', priority: 0.3 },
   '/privacy/': { changefreq: 'yearly', priority: 0.3 },
   '/terms/': { changefreq: 'yearly', priority: 0.3 },
 };
