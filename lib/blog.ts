@@ -1,35 +1,13 @@
 /**
- * The blog index.
- *
- * Five posts, and the number is the point rather than a starting position.
- * Thin pages scaled up are a demotion risk that lands on the whole domain,
- * and the tool pages are currently clean; each post here exists because it
- * says something the rest of the web does not, drawn from work that was
- * actually done and measured.
- *
- * This does not replace /snapdrop-alternative/ or
- * /send-files-between-different-networks/. Those are established URLs with
- * whatever authority they have accumulated, and moving them under /blog/ would
- * trade that for tidiness. They stay; new prose lands here.
+ * The blog index. Keep posts useful, specific and tied to real MubiFiles tools.
+ * Avoid publishing thin pages just to inflate the URL count.
  */
-
 export interface BlogPost {
   slug: string;
   title: string;
-  /** Shown on the index and used as the meta description. */
   description: string;
-  /**
-   * ISO date, written by hand and never touched again.
-   *
-   * The same reasoning as the sitemap's absent lastmod: a date that moves on
-   * every deploy is a false claim about the content, and the cost of making
-   * one is that the real ones stop being believed. If a post is substantially
-   * revised, change this in that commit.
-   */
   published: string;
-  /** The tool the post is about; each links to the other. */
   tool: { path: string; name: string };
-  /** One line on the index, under the title. */
   hook: string;
 }
 
@@ -37,70 +15,65 @@ export const POSTS: readonly BlogPost[] = [
   {
     slug: 'how-to-open-a-001-file',
     title: 'How to open a .001 file',
-    description:
-      'A .001 file is one slice of a larger file. Here is how to tell a raw byte split from a multi-volume archive — they look identical from the filenames and need completely different handling — and how to put either back together.',
+    description: 'A .001 file can be one part of a split archive or a raw split file. Learn how to identify the format and reassemble it safely.',
     published: '2026-08-17',
     tool: { path: '/tools/split-file', name: 'the file joiner' },
-    hook: 'Why the usual advice about PK headers is wrong, and what actually distinguishes the two cases.',
+    hook: 'How to distinguish a split archive from a raw file part.',
   },
   {
     slug: 'send-a-file-too-big-for-email',
     title: 'How to send a file that is too big for WhatsApp or email',
-    description:
-      'Four ways to move a file that will not fit through an attachment limit, what each one costs you, and when splitting it into parts beats every alternative.',
+    description: 'Compare file splitting, cloud links, direct transfers and USB drives when an attachment is too large to send.',
     published: '2026-08-17',
     tool: { path: '/tools/split-file', name: 'the file splitter' },
-    hook: 'Splitting, a transfer code, a cloud link, or a USB stick — and the FAT32 trap in the last one.',
+    hook: 'Choose a method based on file size, privacy and the recipient.',
   },
   {
     slug: 'verify-a-download-with-sha256',
     title: 'How to verify a download with SHA-256',
-    description:
-      'What a checksum actually proves, what it does not, and how to check one on Windows, macOS, Linux or in a browser — without uploading the file you are checking.',
+    description: 'Check a downloaded file on Windows, macOS, Linux or in your browser, and understand what a matching checksum does and does not prove.',
     published: '2026-08-17',
     tool: { path: '/tools/checksum', name: 'the checksum tool' },
-    hook: 'A digest published beside the download proves less than people think. Here is what it is good for.',
+    hook: 'Verify file integrity without uploading the file.',
   },
   {
     slug: 'extract-frames-from-video-without-uploading',
     title: 'How to extract frames from a video without uploading it',
-    description:
-      'Pulling stills out of a video in the browser, why the format your camera produced may or may not work, and what the honest boundary is.',
+    description: 'Learn how browser-based video frame extraction works, which formats may be supported and how to save still images locally.',
     published: '2026-08-17',
     tool: { path: '/tools/video-frames', name: 'the frame extractor' },
-    hook: 'Seeking lies, the first frame is often black, and codec support is a real limit rather than a bug.',
+    hook: 'Extract still images while keeping the video on your device.',
   },
   {
     slug: 'the-risk-of-uploading-files-to-online-tools',
     title: 'Why uploading your files to an online tool is a risk',
-    description:
-      'What actually happens to a file you hand to a free online converter, why "we delete after an hour" is unverifiable, and how to tell a tool that uploads from one that does not.',
+    description: 'Understand the privacy trade-offs of online converters and learn how to check whether a browser tool uploads your files.',
     published: '2026-08-17',
-    tool: { path: '/tools', name: 'the tools that do not upload' },
-    hook: 'How to check for yourself, in about fifteen seconds, whether a page is sending your file anywhere.',
+    tool: { path: '/tools', name: 'the online tools' },
+    hook: 'How to check whether a website sends your file to a server.',
+  },
+  {
+    slug: 'transfer-files-android-to-pc-without-usb',
+    title: 'How to Transfer Files from Android to PC Without a USB Cable',
+    description: 'Compare Quick Share, LocalSend and browser-based file transfer tools for moving photos, videos and documents from Android to a Windows PC without a cable.',
+    published: '2026-12-25',
+    tool: { path: '/', name: 'MubiFiles file sharing' },
+    hook: 'Three practical ways to move files without a cable, and when each one makes sense.',
   },
 ];
 
 export const BLOG_TITLE = 'Notes on moving files around';
 export const BLOG_DESCRIPTION =
-  'Occasional writing about file transfer, checksums, splitting and the things that go wrong with them — from the people who build the tools on this site.';
+  'Practical guides about file sharing, file formats, checksums, privacy and browser-based tools from the people who build MubiFiles.';
 
 export function postBySlug(slug: string): BlogPost | undefined {
   return POSTS.find((post) => post.slug === slug);
 }
 
-/**
- * The posts that belong to a tool, for the link back from the tool page.
- *
- * Plural because the splitter has two: how to open a .001 file, and how to send
- * something too big to email. A singular lookup silently dropped the second,
- * which is the half of the internal linking that was the point.
- */
 export function postsForTool(toolPath: string): BlogPost[] {
   return POSTS.filter((post) => post.tool.path === toolPath);
 }
 
-/** 17 August 2026 — written out, since 08/17 and 17/08 mean different things. */
 export function formatPublished(iso: string): string {
   const [year, month, day] = iso.split('-').map(Number);
   const months = [
